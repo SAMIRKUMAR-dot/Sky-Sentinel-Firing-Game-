@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Sky Sentinel — Gun & Firing Game</title>
+  <style>
+    :root{
+      --bg1:#0f1724; /* deep navy */
+      --bg2:#071226; /* darker */
+      --accent:#38bdf8; /* cyan */
+      --accent-2:#7c3aed; /* purple */
+      --card:#0b1220;
+      --glass: rgba(255,255,255,0.04);
+      --muted: rgba(255,255,255,0.6);
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;font-family:Inter,ui-sans-serif,system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial}
+    body{
+      background: radial-gradient(1200px 600px at 10% 20%, rgba(124,58,237,0.12), transparent),
+                  radial-gradient(900px 500px at 90% 80%, rgba(56,189,248,0.06), transparent),
+                  linear-gradient(180deg,var(--bg1),var(--bg2));
+      color:#e6eef8;
+      display:flex;align-items:center;justify-content:center;padding:20px;
+      -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+    }
+    .container{width:100%;max-width:1100px;background:linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.01));border-radius:14px;box-shadow:0 10px 40px rgba(2,6,23,0.8);overflow:hidden;display:grid;grid-template-columns:1fr 340px}
+    /* GAME AREA */
+    #game-wrap{position:relative;background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);min-height:600px}
+    canvas{display:block;width:100%;height:100%;background:transparent}
+
+    /* RIGHT PANEL */
+    .panel{padding:18px;background:linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.02));border-left:1px solid rgba(255,255,255,0.03)}
+    h1{font-size:18px;margin:4px 0 10px}
+    .meta{display:flex;gap:10px;flex-wrap:wrap}
+    .stat{background:var(--glass);padding:10px;border-radius:10px;min-width:120px}
+    .controls{margin-top:12px}
+    button{appearance:none;border:0;padding:10px 14px;border-radius:10px;background:linear-gradient(90deg,var(--accent),var(--accent-2));color:#021026;font-weight:700;cursor:pointer}
+    .small{font-size:13px;color:var(--muted)}
+    .footer{position:absolute;left:18px;bottom:12px;font-size:13px;color:rgba(255,255,255,0.5)}
+    .hud{position:absolute;left:16px;top:12px;padding:8px 12px;background:rgba(0,0,0,0.2);backdrop-filter:blur(6px);border-radius:10px}
+    .hud .line{display:flex;gap:14px;align-items:center}
+    .big{font-size:20px;font-weight:700}
+
+    /* responsive */
+    @media (max-width:900px){.container{grid-template-columns:1fr}.panel{order:2;width:100%}}
+
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div id="game-wrap">
+      <canvas id="game"></canvas>
+
+      <div class="hud" id="hud">
+        <div class="line"><div class="big" id="score">Score: 0</div><div class="small" id="level">Level: 1</div></div>
+      </div>
+
+      <div class="footer">Tip: Aim with mouse / touch. Move with A & D or ← →. Click / Space to shoot. Double-click for rapid fire.</div>
+    </div>
+
+    <div class="panel">
+      <h1>Sky Sentinel — Gun & Firing</h1>
+      <div class="small">A polished HTML5 canvas shooter with smooth controls, particles, power-ups and local high-score.</div>
+
+      <div style="height:14px"></div>
+      <div class="meta">
+        <div class="stat"><div class="small">Score</div><div id="ui-score" style="font-weight:800;font-size:18px">0</div></div>
+        <div class="stat"><div class="small">Lives</div><div id="ui-lives" style="font-weight:800;font-size:18px">3</div></div>
+      </div>
+
+      <div style="height:12px"></div>
+      <div class="controls">
+        <button id="btn-start">Start / Restart</button>
+        <div style="height:10px"></div>
+        <button id="btn-pause">Pause</button>
+      </div>
+
+      <div style="height:12px"></div>
+      <div>
+        <div class="small" style="margin-bottom:6px">Controls</div>
+        <div class="small">Mouse: Aim & Click to shoot</div>
+        <div class="small">Keyboard: A / D or ← / → to move — Space to shoot</div>
+        <div class="small">Double click or hold mouse for rapid fire (power-ups change rate)</div>
+      </div>
+
+      <div style="height:16px"></div>
+      <div>
+        <div class="small" style="margin-bottom:6px">High Score</div>
+        <div id="highscore" style="font-weight:800;font-size:16px">0</div>
+      </div>
+
+      <div style="height:22px"></div>
+      <div class="small">Made with ❤️ — No external assets required. Works on desktop and mobile.</div>
+    </div>
+  </div>
+
+  <script>
+  // ---- SKY SENTINEL: HTML5 Canvas Shooter ----
+  // Run: save this file as .html and open in a browser (or use VS Code Live Server)
+  
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  let DPR = window.devicePixelRatio || 1;
+
+  function resize(){
+    const rect = canvas.getBoundingClientRect();
+    canvas.width = Math.max(800, rect.width * DPR);
+    canvas.height = Math.max(600, rect.height * DPR);
+  }
+  window.addEventListener('resize', ()=>{DPR = window.devicePixelRatio || 1; resize();});
+  resize();
+
+  // Utilities
+  const rand = (a,b)=>Math.random()*(b-a)+a;
+  const dist = (x1,y1,x2,y2)=>Math.hypot(x2-x1,y2-y1);
+  function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
+
+  // Game state
+  let game;
+
+  function newGame(){
+    game = {
+      running:false,
+      paused:false,
+      tick:0,
+      score:0,
+      highscore: Number(localStorage.getItem('sky_sentinel_high')||0),
+      lives:3,
+      level:1,
+      player:null,
+      bullets:[],
+      enemies:[],
+      particles:[],
+      powerups:[],
+      lastShot:0,
+      shotCooldown:220, // ms
+      enemySpawnTimer:0,
+      enemySpawnInterval:1000,
+      difficultyRamp:0.985
+    };
+
+    uiUpdate();
+  }
+
+  // Player
+  class Player{
+    constructor(){
+      this.x = canvas.width/2;
+      this.y = canvas.height - 120*DPR;
+      this.radius = 26*DPR;
+      this.angle = -Math.PI/2; // upward
+      this.moveSpeed = 6*DPR;
+      this.color = 'linear-gradient';
+      this.gunLength = 40*DPR;
+      this.recoil = 0;
+      this.power = 1; // bullet damage or size
+    }
+    update(dt){
+      // camera bounds left & right
+      if(input.left) this.x -= this.moveSpeed*dt;
+      if(input.right) this.x += this.moveSpeed*dt;
+      this.x = clamp(this.x, this.radius+10*DPR, canvas.width - this.radius - 10*DPR);
+
+      // aim angle towards pointer
+      const {x:mx,y:my} = input.pointer;
+      this.angle = Math.atan2(my - this.y, mx - this.x);
+      this.recoil *= 0.85;
+    }
+    draw(ctx){
+      // base shadow
+      ctx.save();
+      ctx.translate(this.x,this.y);
+
+      // rotating gun
+      ctx.rotate(this.angle);
+
+      // muzzle glow
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      roundRect(ctx, -36*DPR, -this.radius*0.6, 72*DPR, this.radius*0.9, 12*DPR);
+      ctx.fill();
+
+      // turret body
+      ctx.fillStyle = '#0b1220';
+      roundRect(ctx, -28*DPR, -this.radius*0.95, 56*DPR, this.radius*1.1, 10*DPR);
+      ctx.fill();
+
+      // gun barrel
+      ctx.fillStyle = '#0ea5e9';
+      ctx.fillRect(this.gunLength*0.1, -6*DPR, this.gunLength, 12*DPR);
+
+      // barrel highlight
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.fillRect(this.gunLength*0.45, -2*DPR, this.gunLength*0.32, 4*DPR);
+
+      // base circle
+      ctx.rotate(-this.angle);
+      ctx.beginPath();
+      ctx.arc(0,0,this.radius,0,Math.PI*2);
+      ctx.fillStyle = 'linear-gradient';
+      // gradient fill using radial gradient
+      const g = ctx.createRadialGradient(-6*DPR,-6*DPR,this.radius*0.1,0,0,this.radius);
+      g.addColorStop(0,'#60a5fa');
+      g.addColorStop(0.6,'#7c3aed');
+      g.addColorStop(1,'#021026');
+      ctx.fillStyle = g;
+      ctx.fill();
+
+      // flashing core
+      ctx.beginPath();ctx.arc(0, -6*DPR, this.radius*0.35, 0, Math.PI*2);ctx.fillStyle='rgba(255,255,255,0.08)';ctx.fill();
+
+      ctx.restore();
+    }
+  }
+
+  // helper: rounded rect
+  function roundRect(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+
+  // Bullets
+  class Bullet{
+    constructor(x,y,angle,power){this.x=x;this.y=y;this.vx=Math.cos(angle)*12*DPR;this.vy=Math.sin(angle)*12*DPR;this.r=6*DPR*power;this.life=2200;this.damage=1*power}
+    update(dt){this.x+=this.vx*dt;this.y+=this.vy*dt;this.life-=dt*16}
+    draw(ctx){ctx.beginPath();ctx.arc(this.x,this.y,this.r,0,Math.PI*2);ctx.fillStyle='rgba(168,85,247,0.98)';ctx.fill();
+      // glow
+      ctx.beginPath();ctx.arc(this.x,this.y,this.r*2.6,0,Math.PI*2);ctx.fillStyle='rgba(56,189,248,0.06)';ctx.fill();}
+  }
+
+  // Enemies
+  class Enemy{
+    constructor(x,y,size,speed,hp){this.x=x;this.y=y;this.size=size;this.speed=speed;this.hp=hp;this.maxHp=hp;this.type='normal'}
+    update(dt){this.y += this.speed*dt; this.x += Math.sin((game.tick+this.y)/120)*0.4*DPR}
+    draw(ctx){
+      ctx.beginPath();ctx.arc(this.x,this.y,this.size,0,Math.PI*2);
+      const grad = ctx.createRadialGradient(this.x - this.size*0.4, this.y - this.size*0.4, 2, this.x, this.y, this.size);
+      grad.addColorStop(0,'#fb7185');grad.addColorStop(1,'#7f1d1d');ctx.fillStyle=grad;ctx.fill();
+      // HP bar
+      const w = this.size*1.6;const h = 6*DPR;ctx.fillStyle='rgba(0,0,0,0.25)';roundRect(ctx,this.x - w/2, this.y - this.size - 16*DPR, w, h, 4*DPR);ctx.fill();
+      ctx.fillStyle='#10b981';roundRect(ctx,this.x - w/2, this.y - this.size - 16*DPR, w*(this.hp/this.maxHp), h, 4*DPR);ctx.fill();
+    }
+  }
+
+  // Particle
+  class Particle{constructor(x,y,vx,vy,life,sz){this.x=x;this.y=y;this.vx=vx;this.vy=vy;this.life=life;this.sz=sz}
+    update(dt){this.life-=dt*16;this.x+=this.vx*dt;this.y+=this.vy*dt;this.vy+=0.06*DPR}
+    draw(ctx){ctx.globalAlpha = clamp(this.life/100,0,1);ctx.beginPath();ctx.arc(this.x,this.y,this.sz,0,Math.PI*2);ctx.fillStyle='rgba(255,200,60,0.95)';ctx.fill();ctx.globalAlpha=1}
+  }
+
+  // Powerup
+  class Powerup{constructor(x,y,kind){this.x=x;this.y=y;this.kind=kind;this.size=14*DPR}
+    update(dt){this.y+=1.6*DPR*dt}
+    draw(ctx){ctx.beginPath();ctx.arc(this.x,this.y,this.size,0,Math.PI*2);ctx.fillStyle=(this.kind==='rapid'?'#f472b6':'#60a5fa');ctx.fill();ctx.fillStyle='rgba(255,255,255,0.12)';ctx.fill();}}
+
+  // Input handling
+  const input = {left:false,right:false,shoot:false,pointer:{x:canvas.width/2,y:canvas.height/2},touching:false};
+  window.addEventListener('keydown',(e)=>{if(e.key==='a'||e.key==='ArrowLeft')input.left=true;if(e.key==='d'||e.key==='ArrowRight')input.right=true;if(e.key===' '){input.shoot=true}});
+  window.addEventListener('keyup',(e)=>{if(e.key==='a'||e.key==='ArrowLeft')input.left=false;if(e.key==='d'||e.key==='ArrowRight')input.right=false;if(e.key===' '){input.shoot=false}});
+
+  canvas.addEventListener('mousemove',(e)=>{const r=canvas.getBoundingClientRect();input.pointer.x=(e.clientX-r.left)*DPR;input.pointer.y=(e.clientY-r.top)*DPR});
+  canvas.addEventListener('mousedown',(e)=>{input.shoot=true; input.touching=true});
+  canvas.addEventListener('mouseup',(e)=>{input.shoot=false; input.touching=false});
+  canvas.addEventListener('dblclick',(e)=>{game.shotCooldown=80});
+  
+  // Touch support
+  canvas.addEventListener('touchstart',(ev)=>{ev.preventDefault();const t=ev.touches[0];const r=canvas.getBoundingClientRect();input.pointer.x=(t.clientX-r.left)*DPR;input.pointer.y=(t.clientY-r.top)*DPR;input.shoot=true;input.touching=true});
+  canvas.addEventListener('touchmove',(ev)=>{const t=ev.touches[0];const r=canvas.getBoundingClientRect();input.pointer.x=(t.clientX-r.left)*DPR;input.pointer.y=(t.clientY-r.top)*DPR});
+  canvas.addEventListener('touchend',(ev)=>{input.shoot=false;input.touching=false});
+
+  // UI buttons
+  document.getElementById('btn-start').addEventListener('click',()=>startGame());
+  document.getElementById('btn-pause').addEventListener('click',()=>{if(!game.running) return; game.paused=!game.paused; document.getElementById('btn-pause').textContent = game.paused ? 'Resume' : 'Pause';});
+
+  // UI update helper
+  function uiUpdate(){
+    document.getElementById('ui-score').textContent = game.score;
+    document.getElementById('ui-lives').textContent = game.lives;
+    document.getElementById('highscore').textContent = game.highscore;
+    document.getElementById('score').textContent = 'Score: ' + game.score;
+    document.getElementById('level').textContent = 'Level: ' + game.level;
+  }
+
+  // spawning enemies
+  function spawnEnemy(){
+    const x = rand(60*DPR, canvas.width-60*DPR);
+    const y = -40*DPR;
+    const size = rand(18*DPR, 42*DPR)*(1 + game.level*0.06);
+    const speed = rand(0.7, 1.6)*DPR + game.level*0.12*DPR;
+    const hp = Math.max(1, Math.floor(size/14));
+    game.enemies.push(new Enemy(x,y,size,speed,hp));
+  }
+
+  // explosion effect
+  function explode(x,y,count,spread){
+    for(let i=0;i<count;i++){const a=rand(0,Math.PI*2);const s=rand(1,5)*DPR;game.particles.push(new Particle(x,y,Math.cos(a)*s,Math.sin(a)*s,rand(60,200),rand(2,6)))}
+  }
+
+  // Main loop
+  let last = performance.now();
+  function loop(now){
+    const dt = Math.min(48, now - last); last=now;
+    if(!game) return;
+    if(game.running && !game.paused){
+      update(dt);
+    }
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  function update(dt){
+    game.tick += dt;
+    const p = game.player;
+    p.update(dt/16);
+
+    // shooting
+    if(input.shoot && (performance.now() - game.lastShot) > game.shotCooldown){
+      const angle = Math.atan2(input.pointer.y - p.y, input.pointer.x - p.x);
+      const sx = p.x + Math.cos(angle)*(p.gunLength + 4*DPR);
+      const sy = p.y + Math.sin(angle)*(p.gunLength + 4*DPR);
+      game.bullets.push(new Bullet(sx,sy,angle,p.power));
+      game.lastShot = performance.now();
+      // recoil + muzzle flash particles
+      p.recoil = 6;
+      explode(sx,sy,6,30);
+      playShotTone();
+    }
+
+    // bullets update & cull
+    for(let i=game.bullets.length-1;i>=0;i--){const b=game.bullets[i];b.update(dt/16);if(b.life<=0 || b.x< -50 || b.x>canvas.width+50 || b.y<-50 || b.y>canvas.height+50) game.bullets.splice(i,1)}
+
+    // enemies spawn
+    game.enemySpawnTimer += dt;
+    if(game.enemySpawnTimer > game.enemySpawnInterval){spawnEnemy(); game.enemySpawnTimer = 0; game.enemySpawnInterval *= game.difficultyRamp; if(game.enemySpawnInterval<360) game.enemySpawnInterval=360}
+
+    // enemies update & collision
+    for(let i=game.enemies.length-1;i>=0;i--){const e=game.enemies[i];e.update(dt/16);
+      // reached bottom -> damage player
+      if(e.y - e.size > canvas.height){game.enemies.splice(i,1);game.lives--; explode(e.x, canvas.height-80*DPR, 8,50); if(game.lives<=0) endGame(); uiUpdate(); continue}
+
+      // bullet collisions
+      for(let j=game.bullets.length-1;j>=0;j--){const b=game.bullets[j];if(dist(b.x,b.y,e.x,e.y) < b.r + e.size){ // hit
+            e.hp -= b.damage; game.bullets.splice(j,1);
+            explode(b.x,b.y,8,40);
+            if(e.hp<=0){
+              game.score += Math.floor(e.size*0.4);
+              // chance to drop powerup
+              if(Math.random() < 0.12) game.powerups.push(new Powerup(e.x,e.y, (Math.random()<0.5) ?'rapid':'power'));
+              explode(e.x,e.y,18,120);
+              game.enemies.splice(i,1);
+              uiUpdate();
+            }
+            break;
+      }}
+    }
+
+    // powerups
+    for(let i=game.powerups.length-1;i>=0;i--){const pw=game.powerups[i];pw.update(dt/16);if(dist(pw.x,pw.y,game.player.x,game.player.y) < pw.size + game.player.radius){
+        if(pw.kind==='rapid'){game.shotCooldown = Math.max(70, game.shotCooldown - 100);} else if(pw.kind==='power'){game.player.power = Math.min(3, game.player.power + 0.5)}
+        game.powerups.splice(i,1); playPowerTone();
+    } else if(pw.y > canvas.height + 80*DPR) game.powerups.splice(i,1)}
+
+    // particles
+    for(let i=game.particles.length-1;i>=0;i--){const pt=game.particles[i];pt.update(dt/16); if(pt.life<=0) game.particles.splice(i,1)}
+
+    // level up by score
+    const lvl = Math.floor(game.score/200)+1; if(lvl !== game.level){game.level = lvl; game.player.moveSpeed += 0.4*DPR; uiUpdate();}
+
+    // update highscore
+    if(game.score > game.highscore){game.highscore = game.score; localStorage.setItem('sky_sentinel_high', game.highscore)}
+  }
+
+  function render(){
+    // clear with subtle vignette
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+
+    // background stars
+    drawBackground();
+
+    // draw particles behind
+    for(const p of game.particles) p.draw(ctx);
+
+    // draw enemies
+    for(const e of game.enemies) e.draw(ctx);
+
+    // powerups
+    for(const pw of game.powerups) pw.draw(ctx);
+
+    // bullets
+    for(const b of game.bullets) b.draw(ctx);
+
+    // player
+    game.player.draw(ctx);
+
+    // HUD overlays
+    drawOverlay();
+  }
+
+  function drawBackground(){
+    // gradient sky
+    const g = ctx.createLinearGradient(0,0,0,canvas.height);
+    g.addColorStop(0,'rgba(5,8,16,0.9)'); g.addColorStop(1,'rgba(2,6,20,0.95)');
+    ctx.fillStyle=g; ctx.fillRect(0,0,canvas.width,canvas.height);
+
+    // twinkling stars (simple)
+    const starCount = 60;
+    for(let i=0;i<starCount;i++){
+      const sx = (i*37) % canvas.width; const sy = ((i*93)+ (game.tick*0.03)) % canvas.height*0.6; const r = (i%7===0?2:1)*DPR; ctx.globalAlpha = 0.6*Math.abs(Math.sin((i+game.tick*0.01)/13)); ctx.beginPath(); ctx.arc(sx, sy, r,0,Math.PI*2); ctx.fillStyle='rgba(255,255,255,0.8)'; ctx.fill(); ctx.globalAlpha=1
+    }
+  }
+
+  function drawOverlay(){
+    // score top-left
+    ctx.save(); ctx.scale(1,1);
+    ctx.font = `${12*DPR}px Inter, Arial`;
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.fillText('Score: ' + game.score, 16*DPR, 24*DPR);
+    ctx.fillText('Lives: ' + game.lives, 16*DPR, 44*DPR);
+
+    // powerups indicator
+    ctx.fillText('Shot speed: ' + Math.round(1000/game.shotCooldown) + '/s', 16*DPR, 66*DPR);
+    ctx.restore();
+  }
+
+  // Game start / end
+  function startGame(){
+    newGame();
+    game.running = true;
+    game.player = new Player();
+    game.score = 0; game.lives = 3; game.level=1; game.shotCooldown = 220; game.enemySpawnInterval = 1000; game.particles=[]; game.powerups=[]; game.enemies=[]; game.bullets=[];
+    uiUpdate();
+    last = performance.now(); requestAnimationFrame(loop);
+  }
+  function endGame(){
+    game.running = false; // stop updating, but keep rendering
+    // show game over overlay
+    setTimeout(()=>{
+      const name = prompt('Game Over — Your score: ' + game.score + '\nEnter name to save to high score (optional):');
+      if(name) {
+        const board = JSON.parse(localStorage.getItem('sky_sentinel_board')||'[]');
+        board.push({name:name.slice(0,18),score:game.score,date:new Date().toISOString()});
+        board.sort((a,b)=>b.score-a.score);
+        localStorage.setItem('sky_sentinel_board', JSON.stringify(board.slice(0,10)));
+      }
+    },60);
+  }
+
+  // Sound small tones (WebAudio)
+  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  function playShotTone(){
+    try{
+      const o = audioCtx.createOscillator(); const g = audioCtx.createGain(); o.type='sawtooth'; o.frequency.value=520; g.gain.value=0.03; o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 0.04);
+    }catch(e){}
+  }
+  function playPowerTone(){try{const o=audioCtx.createOscillator();const g=audioCtx.createGain();o.type='triangle';o.frequency.value=260;g.gain.value=0.04;o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+0.12);}catch(e){}
+  }
+
+  // load previous highscore on init
+  newGame();
+  // auto start once the user interacts (resume audio context requirement)
+  document.body.addEventListener('click', ()=>{if(audioCtx.state!=='running') audioCtx.resume()},{once:true});
+
+  // Start loop once so rendering appears even before start
+  requestAnimationFrame(loop);
+
+  // expose start for keyboard quick key
+  window.startGame = startGame;
+
+  // handy: start with spacebar if desired
+  window.addEventListener('keydown', (e)=>{if(e.key==='Enter') startGame()});
+  </script>
+</body>
+</html>
